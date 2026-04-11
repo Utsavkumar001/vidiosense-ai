@@ -4,6 +4,8 @@ from fastapi.staticfiles import StaticFiles
 from api.routes import router
 import asyncio
 import json
+from dotenv import load_dotenv
+load_dotenv()
 
 app = FastAPI(
     title="VidioSense AI",
