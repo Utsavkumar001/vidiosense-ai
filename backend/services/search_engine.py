@@ -117,7 +117,7 @@ class VideoSearchEngine:
         if video_hash not in self.indexes:
             return
         
-        output_dir = "backend/data/indexed_data"
+        output_dir = "data/indexed_data"
         os.makedirs(output_dir, exist_ok=True)
         
         # Save FAISS index
@@ -139,8 +139,8 @@ class VideoSearchEngine:
     def load_index(self, video_hash: str):
         """Load index from disk"""
         
-        index_path = f"backend/data/indexed_data/{video_hash}.index"
-        metadata_path = f"backend/data/indexed_data/{video_hash}.metadata"
+        index_path = f"data/indexed_data/{video_hash}.index"
+        metadata_path = f"data/indexed_data/{video_hash}.metadata"
         
         if not os.path.exists(index_path):
             return False

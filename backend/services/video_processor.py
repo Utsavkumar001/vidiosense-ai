@@ -4,7 +4,7 @@ from typing import List, Dict
 
 class VideoProcessor:
     def __init__(self):
-        self.frame_output = "backend/data/frames"
+        self.frame_output = "data/frames"
         
     def extract_frames_with_metadata(
         self, 

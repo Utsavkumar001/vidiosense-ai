@@ -2,6 +2,8 @@ import pytesseract
 import cv2
 from typing import List, Dict
 import os
+import pytesseract
+pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 def extract_text_from_frame(image_path: str) -> str:
     """Extract text from single frame using OCR"""

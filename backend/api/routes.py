@@ -5,22 +5,20 @@ from services.speech_engine import transcribe_video
 from services.search_engine import VideoSearchEngine
 from services.chat_engine import chat_with_video
 from services.ocr_engine import extract_text_from_frames
+from services.clip_engine import CLIPSearchEngine
 import os
 import hashlib
-import json
 import shutil
+import json
 
 router = APIRouter()
 
-# Initialize services
 video_processor = VideoProcessor()
 search_engine = VideoSearchEngine()
-
-# Store video metadata
+clip_engine = CLIPSearchEngine()
 video_metadata = {}
 
 def get_file_hash(file_path: str) -> str:
-    """Generate hash for video file"""
     hash_md5 = hashlib.md5()
     with open(file_path, "rb") as f:
         for chunk in iter(lambda: f.read(4096), b""):
@@ -28,29 +26,29 @@ def get_file_hash(file_path: str) -> str:
     return hash_md5.hexdigest()
 
 async def process_video_task(file_path: str, video_hash: str):
-    """Background task for video processing"""
     try:
-        # Step 1: Extract frames
         print(f"Extracting frames for {video_hash}...")
         frames_data = video_processor.extract_frames_with_metadata(file_path, video_hash)
         
-        # Step 2: Transcribe audio
         print(f"Transcribing audio for {video_hash}...")
         transcript = transcribe_video(file_path)
         
-        # Step 3: OCR on frames
         print(f"Extracting text from frames for {video_hash}...")
         ocr_data = extract_text_from_frames(frames_data)
         
-        # Step 4: Index everything
         print(f"Indexing data for {video_hash}...")
         search_engine.add_segments(transcript, video_hash)
         search_engine.add_ocr_data(ocr_data, video_hash)
-        
-        # Step 5: Save index
         search_engine.save_index(video_hash)
         
-        # Save metadata
+        print(f"CLIP indexing frames for {video_hash}...")
+        clip_engine.index_frames(frames_data, video_hash)
+        clip_engine.save(video_hash)
+        
+        os.makedirs("data/indexed_data", exist_ok=True)
+        with open(f"data/indexed_data/{video_hash}.transcript", "w") as f:
+            json.dump(transcript, f)
+        
         video_metadata[video_hash] = {
             "file_path": file_path,
             "transcript": transcript,
@@ -61,7 +59,8 @@ async def process_video_task(file_path: str, video_hash: str):
         print(f"Processing completed for {video_hash}")
         
     except Exception as e:
-        print(f"Error processing video: {str(e)}")
+        import traceback
+        traceback.print_exc()
         video_metadata[video_hash] = {
             "status": "failed",
             "error": str(e)
@@ -72,39 +71,49 @@ async def upload_video(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...)
 ):
-    """Upload and process video"""
     try:
-        # Validate file type
         if not file.filename.endswith(('.mp4', '.avi', '.mov', '.mkv')):
             raise HTTPException(400, "Invalid file type. Upload MP4, AVI, MOV, or MKV")
         
-        # Save uploaded file
-        file_path = f"sample_videos/{file.filename}"
-        os.makedirs("sample_videos", exist_ok=True)
+        os.makedirs("../sample_videos", exist_ok=True)
+        file_path = f"../sample_videos/{file.filename}"
         
         with open(file_path, "wb") as f:
             content = await file.read()
             f.write(content)
         
-        # Generate hash
         video_hash = get_file_hash(file_path)
         
-        # Check if already processed
-        if os.path.exists(f"backend/data/indexed_data/{video_hash}.index"):
+        if os.path.exists(f"data/indexed_data/{video_hash}.index"):
             search_engine.load_index(video_hash)
+            clip_engine.load(video_hash)
+            
+            transcript = []
+            transcript_path = f"data/indexed_data/{video_hash}.transcript"
+            if os.path.exists(transcript_path):
+                with open(transcript_path, "r") as f:
+                    transcript = json.load(f)
+            
+            video_metadata[video_hash] = {
+                "file_path": file_path,
+                "transcript": transcript,
+                "frames": 0,
+                "status": "completed"
+            }
+            
+            print(f"Loaded existing index for {video_hash}, transcript segments: {len(transcript)}")
+            
             return {
                 "message": "Video already processed",
                 "video_hash": video_hash,
                 "status": "ready"
             }
         
-        # Initialize metadata
         video_metadata[video_hash] = {
             "file_path": file_path,
             "status": "processing"
         }
         
-        # Start background processing
         background_tasks.add_task(process_video_task, file_path, video_hash)
         
         return {
@@ -113,20 +122,19 @@ async def upload_video(
             "status": "processing"
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(500, f"Upload failed: {str(e)}")
 
 @router.get("/video-status/{video_hash}")
 def get_video_status(video_hash: str):
-    """Check processing status"""
     if video_hash not in video_metadata:
         raise HTTPException(404, "Video not found")
-    
     return video_metadata[video_hash]
 
 @router.get("/search")
 def search_video(query: str, video_hash: str, top_k: int = 5):
-    """Search inside video"""
     try:
         if video_hash not in video_metadata:
             raise HTTPException(404, "Video not found")
@@ -134,20 +142,39 @@ def search_video(query: str, video_hash: str, top_k: int = 5):
         if video_metadata[video_hash]["status"] != "completed":
             raise HTTPException(400, "Video still processing")
         
-        results = search_engine.search(query, video_hash, top_k)
+        # Text + OCR search
+        text_results = search_engine.search(query, video_hash, top_k)
+        
+        # Visual CLIP search
+        visual_results = clip_engine.search(query, video_hash, top_k)
+        
+        # Add text field to visual results
+        for r in visual_results:
+            r["text"] = f"Visual match at {r['timestamp']:.1f}s"
+        
+        # Merge and deduplicate by timestamp
+        all_results = text_results + visual_results
+        seen = set()
+        merged = []
+        for r in sorted(all_results, key=lambda x: x["relevance_score"], reverse=True):
+            ts = round(r["timestamp"])
+            if ts not in seen:
+                seen.add(ts)
+                merged.append(r)
         
         return {
             "query": query,
-            "results": results,
-            "total": len(results)
+            "results": merged[:top_k],
+            "total": len(merged[:top_k])
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(500, f"Search failed: {str(e)}")
 
 @router.post("/chat")
 def chat(query: str, video_hash: str):
-    """Chat with video using RAG"""
     try:
         if video_hash not in video_metadata:
             raise HTTPException(404, "Video not found")
@@ -157,19 +184,20 @@ def chat(query: str, video_hash: str):
         
         transcript = video_metadata[video_hash]["transcript"]
         
+        if not transcript:
+            return {"query": query, "answer": "No transcript available for this video."}
+        
         answer = chat_with_video(query, transcript)
         
-        return {
-            "query": query,
-            "answer": answer
-        }
+        return {"query": query, "answer": answer}
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(500, f"Chat failed: {str(e)}")
 
 @router.get("/video/{video_hash}")
 def get_video(video_hash: str):
-    """Serve video file"""
     if video_hash not in video_metadata:
         raise HTTPException(404, "Video not found")
     
@@ -182,27 +210,22 @@ def get_video(video_hash: str):
 
 @router.delete("/video/{video_hash}")
 def delete_video(video_hash: str):
-    """Delete video and its data"""
     try:
         if video_hash not in video_metadata:
             raise HTTPException(404, "Video not found")
         
-        # Delete video file
         file_path = video_metadata[video_hash]["file_path"]
         if os.path.exists(file_path):
             os.remove(file_path)
         
-        # Delete frames
-        frames_dir = f"backend/data/frames/{video_hash}"
+        frames_dir = f"data/frames/{video_hash}"
         if os.path.exists(frames_dir):
             shutil.rmtree(frames_dir)
         
-        # Delete index
-        index_file = f"backend/data/indexed_data/{video_hash}.index"
+        index_file = f"data/indexed_data/{video_hash}.index"
         if os.path.exists(index_file):
             os.remove(index_file)
         
-        # Remove metadata
         del video_metadata[video_hash]
         
         return {"message": "Video deleted successfully"}
