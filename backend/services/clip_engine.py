@@ -20,7 +20,9 @@ def get_image_embedding(image_path: str) -> np.ndarray:
             vision_outputs = clip_model.vision_model(**inputs)
             pooled = vision_outputs.pooler_output
             embedding = clip_model.visual_projection(pooled)
-        return embedding.squeeze().numpy()
+        emb = embedding.squeeze().numpy()
+        norm = np.linalg.norm(emb)
+        return emb / norm if norm > 0 else emb
     except Exception as e:
         print(f"CLIP image error {image_path}: {str(e)}")
         return None
@@ -32,7 +34,9 @@ def get_text_embedding(text: str) -> np.ndarray:
             text_outputs = clip_model.text_model(**inputs)
             pooled = text_outputs.pooler_output
             embedding = clip_model.text_projection(pooled)
-        return embedding.squeeze().numpy()
+        emb = embedding.squeeze().numpy()
+        norm = np.linalg.norm(emb)
+        return emb / norm if norm > 0 else emb
     except Exception as e:
         print(f"CLIP text error: {str(e)}")
         return None
@@ -47,9 +51,21 @@ class CLIPSearchEngine:
     def index_frames(self, frames_data: List[Dict], video_hash: str):
         print(f"Indexing {len(frames_data)} frames with CLIP...")
         embeddings = []
+    
+        # Score normalize karne ke liye best frames lo
+        seen_timestamps = set()
         for frame in frames_data:
+            ts = round(frame["timestamp"])
+            if ts in seen_timestamps:
+                continue
+            seen_timestamps.add(ts)
+        
             emb = get_image_embedding(frame["path"])
             if emb is not None:
+                # Normalize embedding for better cosine similarity
+                norm = np.linalg.norm(emb)
+                if norm > 0:
+                    emb = emb / norm
                 embeddings.append({
                     "embedding": emb,
                     "timestamp": frame["timestamp"],

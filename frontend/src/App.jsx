@@ -310,8 +310,19 @@ function App() {
                     </div>
                   </div>
                   <p className="text-gray-200 text-sm group-hover:text-white transition">
-                    {result.text}
-                  </p>
+  {result.text}
+</p>
+
+{result.source === 'visual' && (
+  <div className="mt-2 overflow-hidden rounded-lg max-h-0 group-hover:max-h-96 transition-all duration-500">
+  <img 
+    src={`http://localhost:8000/api/frame/${videoHash}/${result.timestamp}`}
+    alt={`Frame at ${formatTime(result.timestamp)}`}
+    className="w-full object-contain rounded-lg bg-black"
+    onError={(e) => e.target.style.display='none'}
+  />
+</div>
+)}
                 </div>
               ))}
             </div>

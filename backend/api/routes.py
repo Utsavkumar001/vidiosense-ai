@@ -144,24 +144,28 @@ def search_video(query: str, video_hash: str, top_k: int = 5):
         
         # Text + OCR search
         text_results = search_engine.search(query, video_hash, top_k)
-        
-        # Visual CLIP search
+
+        # Visual CLIP search  
         visual_results = clip_engine.search(query, video_hash, top_k)
-        
+
         # Add text field to visual results
         for r in visual_results:
             r["text"] = f"Visual match at {r['timestamp']:.1f}s"
-        
-        # Merge and deduplicate by timestamp
-        all_results = text_results + visual_results
+
+        # Sirf high confidence visual results lo (40%+ match)
+        confident_visual = [r for r in visual_results if r["relevance_score"] >= 0.20]
+
+        # Merge and deduplicate
         seen = set()
         merged = []
+
+        all_results = confident_visual + text_results
         for r in sorted(all_results, key=lambda x: x["relevance_score"], reverse=True):
             ts = round(r["timestamp"])
             if ts not in seen:
                 seen.add(ts)
                 merged.append(r)
-        
+
         return {
             "query": query,
             "results": merged[:top_k],
@@ -230,5 +234,22 @@ def delete_video(video_hash: str):
         
         return {"message": "Video deleted successfully"}
         
+        
     except Exception as e:
         raise HTTPException(500, f"Deletion failed: {str(e)}")
+    
+@router.get("/frame/{video_hash}/{timestamp}")
+def get_frame(video_hash: str, timestamp: float):
+    frame_dir = f"data/frames/{video_hash}"
+    if not os.path.exists(frame_dir):
+        raise HTTPException(404, "Frames not found")
+    
+    # Find closest frame to timestamp
+    frames = os.listdir(frame_dir)
+    if not frames:
+        raise HTTPException(404, "No frames found")
+    
+    closest = min(frames, key=lambda f: abs(float(f.split('_')[1].replace('.jpg','')) - timestamp))
+    frame_path = os.path.join(frame_dir, closest)
+    
+    return FileResponse(frame_path, media_type="image/jpeg")

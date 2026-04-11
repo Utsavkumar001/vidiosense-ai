@@ -1,5 +1,8 @@
 from typing import List, Dict
 import requests
+import os
+from dotenv import load_dotenv
+load_dotenv()
 
 def chat_with_video(question: str, transcript: List[Dict]) -> str:
     
