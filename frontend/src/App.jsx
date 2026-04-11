@@ -17,6 +17,8 @@ function App() {
   const [chatQuery, setChatQuery] = useState('')
   const [chatResponse, setChatResponse] = useState('')
   const [chatLoading, setChatLoading] = useState(false)
+  const [chapters, setChapters] = useState([])
+  const [chaptersLoading, setChaptersLoading] = useState(false)
 
   const videoRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -177,6 +179,19 @@ function App() {
     const s = Math.floor(seconds % 60)
     return `${m}:${String(s).padStart(2, '0')}`
   }
+
+  const loadChapters = async () => {
+  if (!videoHash || !isReady) return
+  setChaptersLoading(true)
+  try {
+    const res = await axios.get(`${API_BASE}/chapters/${videoHash}`)
+    setChapters(res.data.chapters)
+  } catch (error) {
+    alert('Chapters load failed: ' + error.message)
+  } finally {
+    setChaptersLoading(false)
+  }
+}  
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-900 via-purple-900 to-pink-900 text-white">
@@ -364,6 +379,46 @@ function App() {
             </div>
           )}
         </div>
+
+        
+<div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20 mt-6">
+  <div className="flex justify-between items-center mb-4">
+    <h2 className="text-xl font-bold">📑 Auto Chapters</h2>
+    <button
+      onClick={loadChapters}
+      disabled={chaptersLoading || !isReady}
+      className="px-4 py-2 bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 rounded-lg disabled:opacity-50 transition text-sm"
+    >
+      {chaptersLoading ? 'Generating...' : 'Generate Chapters'}
+    </button>
+  </div>
+
+  {chapters.length > 0 && (
+    <div className="space-y-2">
+      {chapters.map((chapter, idx) => (
+        <div
+          key={idx}
+          onClick={() => jumpToTimestamp(chapter.start)}
+          className="bg-white/10 hover:bg-white/20 p-4 rounded-xl cursor-pointer transition border border-white/10 group"
+        >
+          <div className="flex justify-between items-center mb-1">
+            <span className="font-semibold text-yellow-300 group-hover:text-yellow-200">
+              {idx + 1}. {chapter.title}
+            </span>
+            <span className="text-xs text-gray-400 font-mono">
+              {formatTime(chapter.start)} - {formatTime(chapter.end)}
+            </span>
+          </div>
+          <p className="text-gray-300 text-sm">{chapter.summary}</p>
+        </div>
+      ))}
+    </div>
+  )}
+
+  {chapters.length === 0 && !chaptersLoading && isReady && (
+    <p className="text-gray-400 text-sm">Click "Generate Chapters" to auto-divide video into topics.</p>
+  )}
+</div>
 
       </div>
     </div>

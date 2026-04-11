@@ -10,6 +10,8 @@ import os
 import hashlib
 import shutil
 import json
+from services.chapter_engine import generate_chapters
+
 
 router = APIRouter()
 
@@ -153,7 +155,7 @@ def search_video(query: str, video_hash: str, top_k: int = 5):
             r["text"] = f"Visual match at {r['timestamp']:.1f}s"
 
         # Sirf high confidence visual results lo (40%+ match)
-        confident_visual = [r for r in visual_results if r["relevance_score"] >= 0.20]
+        confident_visual = [r for r in visual_results if r["relevance_score"] >= 0.25]
 
         # Merge and deduplicate
         seen = set()
@@ -253,3 +255,25 @@ def get_frame(video_hash: str, timestamp: float):
     frame_path = os.path.join(frame_dir, closest)
     
     return FileResponse(frame_path, media_type="image/jpeg")
+
+@router.get("/chapters/{video_hash}")
+def get_chapters(video_hash: str):
+    try:
+        if video_hash not in video_metadata:
+            raise HTTPException(404, "Video not found")
+        
+        if video_metadata[video_hash]["status"] != "completed":
+            raise HTTPException(400, "Video still processing")
+        
+        transcript = video_metadata[video_hash]["transcript"]
+        
+        if not transcript:
+            return {"chapters": []}
+        
+        chapters = generate_chapters(transcript)
+        return {"chapters": chapters}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Chapter generation failed: {str(e)}")
