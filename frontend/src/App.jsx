@@ -3,13 +3,14 @@ import axios from 'axios'
 
 const API_BASE = 'http://localhost:8000/api'
 
-function App() {
+export default function App() {
   const [videoFile, setVideoFile] = useState(null)
   const [videoHash, setVideoHash] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [processing, setProcessing] = useState(false)
   const [processingStep, setProcessingStep] = useState('')
+  const [estimatedTime, setEstimatedTime] = useState(0)
   const [isReady, setIsReady] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
@@ -26,67 +27,24 @@ function App() {
   const handleFileSelect = (e) => {
     const file = e.target.files[0]
     if (!file) return
-
-    if (file.size > 100 * 1024 * 1024) {
-      alert('File too large! Please upload a video under 100MB.')
+    if (file.size > 500 * 1024 * 1024) {
+      alert('File too large! Please upload under 500MB.')
       return
     }
-
     setVideoFile(file)
     setVideoHash(null)
     setIsReady(false)
     setResults([])
     setChatResponse('')
+    setChapters([])
     setUploadProgress(0)
+    const est = Math.max(1, Math.ceil(file.size / (1024 * 1024 * 5)))
+    setEstimatedTime(est)
   }
 
-  const handleUpload = async () => {
-    if (!videoFile) {
-      alert('Please select a video file first')
-      return
-    }
-
-    setUploading(true)
-    setUploadProgress(0)
-
-    const formData = new FormData()
-    formData.append('file', videoFile)
-
-    try {
-      const res = await axios.post(`${API_BASE}/upload-video`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (progressEvent) => {
-          const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total)
-          setUploadProgress(percent)
-        }
-      })
-
-      setVideoHash(res.data.video_hash)
-
-      if (res.data.status === 'processing') {
-        setProcessing(true)
-        setProcessingStep('Starting...')
-        checkProcessingStatus(res.data.video_hash)
-      } else if (res.data.status === 'ready') {
-        setIsReady(true)
-      }
-
-    } catch (error) {
-      alert('Upload failed: ' + (error.response?.data?.detail || error.message))
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const checkProcessingStatus = async (hash) => {
-    let alreadyNotified = false
-    const steps = [
-      'Extracting frames...',
-      'Transcribing audio...',
-      'Running OCR on frames...',
-      'Indexing data...',
-      'Almost done...'
-    ]
+  const checkProcessingStatus = (hash) => {
+    let finished = false
+    const steps = ['Extracting frames...', 'Transcribing audio...', 'Running OCR...', 'CLIP indexing...', 'Almost done...']
     let stepIndex = 0
 
     const stepInterval = setInterval(() => {
@@ -95,334 +53,345 @@ function App() {
     }, 4000)
 
     const interval = setInterval(async () => {
+      if (finished) return
       try {
         const res = await axios.get(`${API_BASE}/video-status/${hash}`)
-
-        if (res.data.status === 'completed' && !alreadyNotified) {
-          alreadyNotified = true
+        if (res.data.status === 'completed') {
+          finished = true
           clearInterval(interval)
           clearInterval(stepInterval)
           setProcessing(false)
           setProcessingStep('')
           setIsReady(true)
-        } else if (res.data.status === 'failed' && !alreadyNotified) {
-          alreadyNotified = true
+        } else if (res.data.status === 'failed') {
+          finished = true
           clearInterval(interval)
           clearInterval(stepInterval)
           setProcessing(false)
-          setProcessingStep('')
           alert('Processing failed: ' + res.data.error)
         }
-      } catch (error) {
+      } catch {
+        finished = true
         clearInterval(interval)
         clearInterval(stepInterval)
       }
     }, 3000)
   }
 
-  const handleSearch = async () => {
-    if (!query.trim()) {
-      alert('Please enter a search query')
-      return
+  const handleUpload = async () => {
+    if (!videoFile) return
+    setUploading(true)
+    setUploadProgress(0)
+    const formData = new FormData()
+    formData.append('file', videoFile)
+    try {
+      const res = await axios.post(`${API_BASE}/upload-video`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: (e) => setUploadProgress(Math.round((e.loaded * 100) / e.total))
+      })
+      setVideoHash(res.data.video_hash)
+      if (res.data.status === 'processing') {
+        setProcessing(true)
+        setProcessingStep('Starting...')
+        checkProcessingStatus(res.data.video_hash)
+      } else if (res.data.status === 'ready') {
+        setIsReady(true)
+      }
+    } catch (error) {
+      alert('Upload failed: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setUploading(false)
     }
-    if (!videoHash || !isReady) {
-      alert('Please upload and wait for video to finish processing')
-      return
-    }
+  }
 
+  const handleSearch = async () => {
+    if (!query.trim() || !videoHash || !isReady) return
     setSearching(true)
     setResults([])
-
     try {
       const res = await axios.get(`${API_BASE}/search`, {
         params: { query, video_hash: videoHash, top_k: 5 }
       })
       setResults(res.data.results)
     } catch (error) {
-      alert('Search failed: ' + (error.response?.data?.detail || error.message))
+      alert('Search failed: ' + error.message)
     } finally {
       setSearching(false)
     }
   }
 
   const handleChat = async () => {
-    if (!chatQuery.trim()) return
-    if (!videoHash || !isReady) {
-      alert('Please upload and process a video first')
-      return
-    }
-
+    if (!chatQuery.trim() || !isReady) return
     setChatLoading(true)
     setChatResponse('')
-
     try {
       const res = await axios.post(`${API_BASE}/chat`, null, {
         params: { query: chatQuery, video_hash: videoHash }
       })
       setChatResponse(res.data.answer)
     } catch (error) {
-      alert('Chat failed: ' + (error.response?.data?.detail || error.message))
+      alert('Chat failed: ' + error.message)
     } finally {
       setChatLoading(false)
     }
   }
 
-  const jumpToTimestamp = (timestamp) => {
+  const loadChapters = async () => {
+    if (!videoHash || !isReady) return
+    setChaptersLoading(true)
+    try {
+      const res = await axios.get(`${API_BASE}/chapters/${videoHash}`)
+      setChapters(res.data.chapters)
+    } catch (error) {
+      alert('Failed: ' + error.message)
+    } finally {
+      setChaptersLoading(false)
+    }
+  }
+
+  const jumpToTimestamp = (ts) => {
     if (videoRef.current) {
-      videoRef.current.currentTime = timestamp
+      videoRef.current.currentTime = ts
       videoRef.current.play()
     }
   }
 
-  const formatTime = (seconds) => {
-    const m = Math.floor(seconds / 60)
-    const s = Math.floor(seconds % 60)
-    return `${m}:${String(s).padStart(2, '0')}`
-  }
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-  const loadChapters = async () => {
-  if (!videoHash || !isReady) return
-  setChaptersLoading(true)
-  try {
-    const res = await axios.get(`${API_BASE}/chapters/${videoHash}`)
-    setChapters(res.data.chapters)
-  } catch (error) {
-    alert('Chapters load failed: ' + error.message)
-  } finally {
-    setChaptersLoading(false)
+  const sourceBadgeColor = (source) => {
+    if (source === 'visual') return 'bg-emerald-500/40 text-emerald-300'
+    if (source === 'ocr') return 'bg-amber-500/40 text-amber-300'
+    return 'bg-blue-500/40 text-blue-300'
   }
-}  
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-900 via-purple-900 to-pink-900 text-white">
-      <div className="max-w-5xl mx-auto p-6">
+    <div className="min-h-screen text-white" style={{
+      background: 'linear-gradient(135deg, #0f0c29 0%, #1a1a4e 40%, #24243e 100%)',
+      fontFamily: "'Segoe UI', system-ui, sans-serif"
+    }}>
+      {/* Animated background blobs */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full opacity-20 blur-3xl" style={{background: 'radial-gradient(circle, #7c3aed, transparent)'}} />
+        <div className="absolute top-1/2 -right-40 w-80 h-80 rounded-full opacity-15 blur-3xl" style={{background: 'radial-gradient(circle, #2563eb, transparent)'}} />
+        <div className="absolute -bottom-40 left-1/3 w-72 h-72 rounded-full opacity-10 blur-3xl" style={{background: 'radial-gradient(circle, #db2777, transparent)'}} />
+      </div>
+
+      <div className="relative max-w-4xl mx-auto px-4 py-10">
 
         {/* Header */}
-        <div className="text-center mb-10 pt-6">
-          <h1 className="text-5xl font-bold mb-3 bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-pink-400">
-            VidioSense AI
+        <div className="text-center mb-12">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold mb-4 tracking-widest uppercase" style={{background: 'rgba(124,58,237,0.2)', border: '1px solid rgba(124,58,237,0.4)', color: '#a78bfa'}}>
+            ✦ Semantic AI Engine
+          </div>
+          <h1 className="text-6xl font-black mb-3 tracking-tight" style={{
+            background: 'linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 50%, #c3cfe2 100%)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent'
+          }}>
+            VidioSense
           </h1>
-          <p className="text-gray-300 text-lg">Semantic Video Intelligence Engine</p>
+          <p className="text-lg" style={{color: 'rgba(255,255,255,0.5)'}}>Search inside any video using natural language</p>
         </div>
 
-        {/* Upload Section */}
-        <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-6 border border-white/20">
-          <h2 className="text-xl font-bold mb-4">📤 Upload Video</h2>
+        {/* Upload Card */}
+        <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+          <h2 className="text-sm font-semibold uppercase tracking-widest mb-4" style={{color: 'rgba(255,255,255,0.5)'}}>Upload Video</h2>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="video/*"
-            onChange={handleFileSelect}
-            className="hidden"
-          />
+          <input ref={fileInputRef} type="file" accept="video/*" onChange={handleFileSelect} className="hidden" />
 
-          <div className="flex gap-3 flex-wrap">
+          <div className="flex gap-3 flex-wrap items-center">
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || processing}
-              className="px-5 py-2.5 bg-white/20 hover:bg-white/30 rounded-lg transition disabled:opacity-50"
+              className="px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
+              style={{background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.15)'}}
             >
-              {videoFile ? `📁 ${videoFile.name.slice(0, 30)}...` : 'Choose Video'}
+              {videoFile ? `📁 ${videoFile.name.slice(0, 25)}...` : '+ Choose Video'}
             </button>
 
             <button
               onClick={handleUpload}
               disabled={!videoFile || uploading || processing}
-              className="px-5 py-2.5 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 rounded-lg disabled:opacity-50 transition"
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40"
+              style={{background: 'linear-gradient(135deg, #7c3aed, #2563eb)'}}
             >
-              {uploading ? `Uploading ${uploadProgress}%` : processing ? 'Processing...' : 'Upload & Process'}
+              {uploading ? `Uploading ${uploadProgress}%` : processing ? '⚙️ Processing...' : '🚀 Upload & Analyze'}
             </button>
 
             {isReady && (
-              <span className="px-4 py-2.5 bg-green-500/30 text-green-300 rounded-lg">
-                ✅ Ready to Search!
+              <span className="px-4 py-2 rounded-xl text-sm font-medium" style={{background: 'rgba(16,185,129,0.2)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)'}}>
+                ✓ Ready
               </span>
             )}
           </div>
 
-          {/* Upload Progress Bar */}
+          {/* Upload progress */}
           {uploading && (
             <div className="mt-4">
-              <div className="w-full bg-white/20 rounded-full h-2.5">
-                <div
-                  className="bg-blue-400 h-2.5 rounded-full transition-all duration-300"
-                  style={{ width: `${uploadProgress}%` }}
-                />
+              <div className="w-full rounded-full h-1.5 mb-1" style={{background: 'rgba(255,255,255,0.1)'}}>
+                <div className="h-1.5 rounded-full transition-all" style={{width: `${uploadProgress}%`, background: 'linear-gradient(90deg, #7c3aed, #2563eb)'}} />
               </div>
-              <p className="text-sm mt-1 text-gray-300">Uploading... {uploadProgress}%</p>
+              <p className="text-xs" style={{color: 'rgba(255,255,255,0.4)'}}>Uploading... {uploadProgress}%</p>
             </div>
           )}
 
-          {/* Processing Status */}
+          {/* Processing status */}
           {processing && (
             <div className="mt-4">
-              <div className="w-full bg-white/20 rounded-full h-2.5 overflow-hidden">
-                <div className="bg-yellow-400 h-2.5 rounded-full animate-pulse w-full" />
+              <div className="w-full rounded-full h-1.5 mb-2 overflow-hidden" style={{background: 'rgba(255,255,255,0.1)'}}>
+                <div className="h-1.5 rounded-full animate-pulse w-full" style={{background: 'linear-gradient(90deg, #f59e0b, #ef4444)'}} />
               </div>
-              <p className="text-sm mt-1 text-yellow-300">⚙️ {processingStep}</p>
+              <div className="flex justify-between items-center">
+                <p className="text-xs" style={{color: '#fbbf24'}}>⚙️ {processingStep}</p>
+                <p className="text-xs" style={{color: 'rgba(255,255,255,0.3)'}}>Est. ~{estimatedTime} min</p>
+              </div>
             </div>
           )}
         </div>
 
         {/* Video Player */}
         {videoFile && (
-          <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-6 border border-white/20">
-            <h2 className="text-xl font-bold mb-4">🎥 Video Player</h2>
-            <video
-              ref={videoRef}
-              src={URL.createObjectURL(videoFile)}
-              controls
-              className="w-full rounded-lg max-h-80"
-            />
+          <div className="rounded-2xl p-5 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+            <h2 className="text-sm font-semibold uppercase tracking-widest mb-3" style={{color: 'rgba(255,255,255,0.5)'}}>Preview</h2>
+            <video ref={videoRef} src={URL.createObjectURL(videoFile)} controls className="w-full rounded-xl" style={{maxHeight: '320px'}} />
           </div>
         )}
 
-        {/* Search Section */}
-        <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-6 border border-white/20">
-          <h2 className="text-xl font-bold mb-4">🔍 Search Inside Video</h2>
+        {/* Search */}
+        <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+          <h2 className="text-sm font-semibold uppercase tracking-widest mb-4" style={{color: 'rgba(255,255,255,0.5)'}}>Search Inside Video</h2>
 
           <div className="flex gap-3">
             <input
               type="text"
-              placeholder={isReady ? "Search for anything in the video..." : "Upload a video first..."}
+              placeholder={isReady ? 'e.g. "What did speaker say about productivity?"' : 'Upload a video first...'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               disabled={!isReady}
-              className="flex-1 px-5 py-3 bg-white/20 rounded-lg placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-40"
+              className="flex-1 px-4 py-3 rounded-xl text-sm outline-none transition-all disabled:opacity-40"
+              style={{background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: 'white'}}
             />
             <button
               onClick={handleSearch}
               disabled={searching || !isReady}
-              className="px-6 py-3 bg-gradient-to-r from-green-500 to-blue-500 hover:from-green-600 hover:to-blue-600 rounded-lg disabled:opacity-50 transition"
+              className="px-6 py-3 rounded-xl text-sm font-semibold disabled:opacity-40 transition-all"
+              style={{background: 'linear-gradient(135deg, #059669, #2563eb)'}}
             >
               {searching ? '...' : 'Search'}
             </button>
           </div>
 
-          {/* Results */}
           {results.length > 0 && (
-            <div className="mt-5 space-y-3">
-              <h3 className="font-semibold text-gray-300">{results.length} results found:</h3>
-              {results.map((result, idx) => (
-                <div
-                  key={idx}
-                  onClick={() => jumpToTimestamp(result.timestamp)}
-                  className="bg-white/10 hover:bg-white/20 p-4 rounded-xl cursor-pointer transition group border border-white/10"
-                >
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-blue-300 font-mono text-sm font-bold">
-                      ▶ {formatTime(result.timestamp)}
-                    </span>
+            <div className="mt-5 space-y-2">
+              <p className="text-xs mb-3" style={{color: 'rgba(255,255,255,0.4)'}}>{results.length} results found</p>
+              {results.map((r, i) => (
+                <div key={i} onClick={() => jumpToTimestamp(r.timestamp)}
+                  className="p-4 rounded-xl cursor-pointer transition-all group"
+                  style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)'}}>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <span className="text-sm font-mono font-bold" style={{color: '#818cf8'}}>▶ {fmt(r.timestamp)}</span>
                     <div className="flex gap-2">
-                      <span className="text-xs bg-purple-500/40 px-2 py-0.5 rounded-full">
-                        {result.source}
-                      </span>
-                      <span className="text-xs bg-blue-500/40 px-2 py-0.5 rounded-full">
-                        {(result.relevance_score * 100).toFixed(0)}% match
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${sourceBadgeColor(r.source)}`}>{r.source}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full" style={{background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)'}}>
+                        {(r.relevance_score * 100).toFixed(0)}%
                       </span>
                     </div>
                   </div>
-                  <p className="text-gray-200 text-sm group-hover:text-white transition">
-  {result.text}
-</p>
-
-{result.source === 'visual' && (
-  <div className="mt-2 overflow-hidden rounded-lg max-h-0 group-hover:max-h-96 transition-all duration-500">
-  <img 
-    src={`http://localhost:8000/api/frame/${videoHash}/${result.timestamp}`}
-    alt={`Frame at ${formatTime(result.timestamp)}`}
-    className="w-full object-contain rounded-lg bg-black"
-    onError={(e) => e.target.style.display='none'}
-  />
-</div>
-)}
+                  <p className="text-sm" style={{color: 'rgba(255,255,255,0.7)'}}>{r.text}</p>
+                  {r.source === 'visual' && (
+                    <div className="mt-2 overflow-hidden rounded-lg max-h-0 group-hover:max-h-96 transition-all duration-500">
+                      <img
+                        src={`${API_BASE}/frame/${videoHash}/${r.timestamp}`}
+                        alt="frame"
+                        className="w-full object-contain rounded-lg"
+                        style={{background: '#000'}}
+                        onError={(e) => e.target.style.display = 'none'}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
-
-          {results.length === 0 && !searching && query && isReady && (
-            <p className="mt-4 text-gray-400 text-sm">No results found. Try a different query.</p>
-          )}
         </div>
 
-        {/* Chat Section */}
-        <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20">
-          <h2 className="text-xl font-bold mb-4">💬 Chat with Video</h2>
-
+        {/* Chat */}
+        <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+          <h2 className="text-sm font-semibold uppercase tracking-widest mb-4" style={{color: 'rgba(255,255,255,0.5)'}}>Chat with Video</h2>
           <div className="flex gap-3">
             <input
               type="text"
-              placeholder={isReady ? "Ask anything about the video..." : "Upload a video first..."}
+              placeholder={isReady ? 'Ask anything about the video...' : 'Upload a video first...'}
               value={chatQuery}
               onChange={(e) => setChatQuery(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleChat()}
+              onKeyDown={(e) => e.key === 'Enter' && handleChat()}
               disabled={!isReady}
-              className="flex-1 px-5 py-3 bg-white/20 rounded-lg placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-purple-400 disabled:opacity-40"
+              className="flex-1 px-4 py-3 rounded-xl text-sm outline-none disabled:opacity-40"
+              style={{background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: 'white'}}
             />
-            <button
-              onClick={handleChat}
-              disabled={chatLoading || !isReady}
-              className="px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 rounded-lg disabled:opacity-50 transition"
-            >
+            <button onClick={handleChat} disabled={chatLoading || !isReady}
+              className="px-6 py-3 rounded-xl text-sm font-semibold disabled:opacity-40 transition-all"
+              style={{background: 'linear-gradient(135deg, #7c3aed, #db2777)'}}>
               {chatLoading ? '...' : 'Ask'}
             </button>
           </div>
-
           {chatResponse && (
-            <div className="mt-4 bg-black/30 p-5 rounded-xl border border-white/10">
-              <p className="text-gray-200 whitespace-pre-wrap text-sm leading-relaxed">
-                {chatResponse}
-              </p>
+            <div className="mt-4 p-4 rounded-xl" style={{background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.08)'}}>
+              <p className="text-sm leading-relaxed" style={{color: 'rgba(255,255,255,0.8)'}}>{chatResponse}</p>
             </div>
           )}
         </div>
 
-        
-<div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 border border-white/20 mt-6">
-  <div className="flex justify-between items-center mb-4">
-    <h2 className="text-xl font-bold">📑 Auto Chapters</h2>
-    <button
-      onClick={loadChapters}
-      disabled={chaptersLoading || !isReady}
-      className="px-4 py-2 bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 rounded-lg disabled:opacity-50 transition text-sm"
-    >
-      {chaptersLoading ? 'Generating...' : 'Generate Chapters'}
-    </button>
-  </div>
-
-  {chapters.length > 0 && (
-    <div className="space-y-2">
-      {chapters.map((chapter, idx) => (
-        <div
-          key={idx}
-          onClick={() => jumpToTimestamp(chapter.start)}
-          className="bg-white/10 hover:bg-white/20 p-4 rounded-xl cursor-pointer transition border border-white/10 group"
-        >
-          <div className="flex justify-between items-center mb-1">
-            <span className="font-semibold text-yellow-300 group-hover:text-yellow-200">
-              {idx + 1}. {chapter.title}
-            </span>
-            <span className="text-xs text-gray-400 font-mono">
-              {formatTime(chapter.start)} - {formatTime(chapter.end)}
-            </span>
+        {/* Chapters */}
+        <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+          <div className="flex justify-between items-center mb-4">
+            <h2 className="text-sm font-semibold uppercase tracking-widest" style={{color: 'rgba(255,255,255,0.5)'}}>Auto Chapters</h2>
+            <button onClick={loadChapters} disabled={chaptersLoading || !isReady}
+              className="px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 transition-all"
+              style={{background: 'linear-gradient(135deg, #d97706, #dc2626)'}}>
+              {chaptersLoading ? 'Generating...' : '✦ Generate'}
+            </button>
           </div>
-          <p className="text-gray-300 text-sm">{chapter.summary}</p>
+          {chapters.length > 0 ? (
+            <div className="space-y-2">
+              {chapters.map((ch, i) => (
+                <div key={i} onClick={() => jumpToTimestamp(ch.start)}
+                  className="p-4 rounded-xl cursor-pointer transition-all"
+                  style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)'}}>
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="text-sm font-semibold" style={{color: '#fbbf24'}}>{i + 1}. {ch.title}</span>
+                    <span className="text-xs font-mono" style={{color: 'rgba(255,255,255,0.3)'}}>{fmt(ch.start)} – {fmt(ch.end)}</span>
+                  </div>
+                  <p className="text-xs" style={{color: 'rgba(255,255,255,0.5)'}}>{ch.summary}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs" style={{color: 'rgba(255,255,255,0.3)'}}>Click Generate to auto-divide video into chapters.</p>
+          )}
         </div>
-      ))}
-    </div>
-  )}
 
-  {chapters.length === 0 && !chaptersLoading && isReady && (
-    <p className="text-gray-400 text-sm">Click "Generate Chapters" to auto-divide video into topics.</p>
-  )}
-</div>
+        {/* Use Cases */}
+        <div className="rounded-2xl p-6" style={{background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)'}}>
+          <h2 className="text-sm font-semibold uppercase tracking-widest mb-4" style={{color: 'rgba(255,255,255,0.3)'}}>Built For</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {[
+              {icon: '🎓', label: 'Lecture Search'},
+              {icon: '🎙️', label: 'Podcast Insights'},
+              {icon: '📋', label: 'Meeting Analysis'},
+              {icon: '📹', label: 'CCTV Intelligence'},
+              {icon: '🛡️', label: 'Content Moderation'},
+              {icon: '🎬', label: 'Content Creation'},
+            ].map((uc, i) => (
+              <div key={i} className="px-4 py-3 rounded-xl text-sm" style={{background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.5)'}}>
+                {uc.icon} {uc.label}
+              </div>
+            ))}
+          </div>
+        </div>
 
       </div>
     </div>
   )
 }
-
-export default App
