@@ -20,6 +20,11 @@ export default function App() {
   const [chatLoading, setChatLoading] = useState(false)
   const [chapters, setChapters] = useState([])
   const [chaptersLoading, setChaptersLoading] = useState(false)
+  const [brief, setBrief] = useState(null)
+  const [briefLoading, setBriefLoading] = useState(false)
+  const [exportingClip, setExportingClip] = useState(null)
+  const [detectedLanguage, setDetectedLanguage] = useState(null)
+
 
   const videoRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -57,6 +62,7 @@ export default function App() {
       try {
         const res = await axios.get(`${API_BASE}/video-status/${hash}`)
         if (res.data.status === 'completed') {
+          setDetectedLanguage(res.data.language)
           finished = true
           clearInterval(interval)
           clearInterval(stepInterval)
@@ -164,6 +170,42 @@ export default function App() {
     return 'bg-blue-500/40 text-blue-300'
   }
 
+  const loadBrief = async () => {
+  if (!videoHash || !isReady) return
+  setBriefLoading(true)
+  try {
+    const res = await axios.get(`${API_BASE}/brief/${videoHash}`)
+    setBrief(res.data.brief)
+  } catch (error) {
+    alert('Brief failed: ' + error.message)
+  } finally {
+    setBriefLoading(false)
+  }
+}
+
+const exportClip = async (timestamp, duration = 30) => {
+  setExportingClip(timestamp)
+  try {
+    const response = await axios.get(`${API_BASE}/export-clip/${videoHash}`, {
+      params: { timestamp, duration },
+      responseType: 'blob'
+    })
+    
+    const url = window.URL.createObjectURL(new Blob([response.data]))
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `clip_${Math.floor(timestamp)}s.mp4`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch (error) {
+    alert('Export failed: ' + error.message)
+  } finally {
+    setExportingClip(null)
+  }
+}
+
   return (
     <div className="min-h-screen text-white" style={{
       background: 'linear-gradient(135deg, #0f0c29 0%, #1a1a4e 40%, #24243e 100%)',
@@ -257,6 +299,103 @@ export default function App() {
           </div>
         )}
 
+        {detectedLanguage && (
+  <div className="mt-2 flex items-center gap-2">
+    <span className="px-3 py-1 rounded-full text-xs font-semibold"
+      style={{background: 'rgba(99,102,241,0.2)', color: '#a5b4fc', border: '1px solid rgba(99,102,241,0.3)'}}>
+      🌐 Detected: {detectedLanguage.toUpperCase()}
+    </span>
+    <span className="text-xs" style={{color: 'rgba(255,255,255,0.3)'}}>
+      Search in any language
+    </span>
+  </div>
+)}
+
+        {/* Video Brief */}
+{(isReady || briefLoading) && (
+  <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
+    <div className="flex justify-between items-center mb-4">
+      <div>
+        <h2 className="text-sm font-semibold uppercase tracking-widest" style={{color: 'rgba(255,255,255,0.5)'}}>Video Brief</h2>
+        <p className="text-xs mt-0.5" style={{color: 'rgba(255,255,255,0.25)'}}>AI generated intelligence report</p>
+      </div>
+      {!brief && (
+        <button
+          onClick={loadBrief}
+          disabled={briefLoading}
+          className="px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 transition-all"
+          style={{background: 'linear-gradient(135deg, #0ea5e9, #6366f1)'}}>
+          {briefLoading ? '⚡ Generating...' : '⚡ Generate Brief'}
+        </button>
+      )}
+    </div>
+
+    {briefLoading && (
+      <div className="flex items-center gap-3 py-4">
+        <div className="w-5 h-5 rounded-full border-2 border-t-transparent animate-spin" style={{borderColor: '#6366f1', borderTopColor: 'transparent'}} />
+        <p className="text-sm" style={{color: 'rgba(255,255,255,0.4)'}}>Analyzing video content...</p>
+      </div>
+    )}
+
+    {brief && Object.keys(brief).length > 0 && (
+      <div className="space-y-4">
+        {/* Topic + Type */}
+        <div className="flex gap-2 flex-wrap items-start">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold" style={{background: 'rgba(99,102,241,0.3)', color: '#a5b4fc'}}>
+            {brief.type}
+          </span>
+          <span className="px-3 py-1 rounded-full text-xs font-semibold" style={{background: 'rgba(16,185,129,0.2)', color: '#6ee7b7'}}>
+            {brief.sentiment}
+          </span>
+          <span className="px-3 py-1 rounded-full text-xs font-semibold" style={{background: 'rgba(245,158,11,0.2)', color: '#fcd34d'}}>
+            {brief.difficulty}
+          </span>
+        </div>
+
+        {/* Topic */}
+        <div>
+          <p className="text-xs uppercase tracking-widest mb-1" style={{color: 'rgba(255,255,255,0.3)'}}>About</p>
+          <p className="text-sm font-medium" style={{color: 'rgba(255,255,255,0.85)'}}>{brief.topic}</p>
+        </div>
+
+        {/* Main Insight */}
+        <div className="p-4 rounded-xl" style={{background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.2)'}}>
+          <p className="text-xs uppercase tracking-widest mb-1" style={{color: '#818cf8'}}>💡 Key Insight</p>
+          <p className="text-sm" style={{color: 'rgba(255,255,255,0.8)'}}>{brief.main_insight}</p>
+        </div>
+
+        {/* Key Moments */}
+        <div>
+          <p className="text-xs uppercase tracking-widest mb-2" style={{color: 'rgba(255,255,255,0.3)'}}>📍 Key Moments</p>
+          <div className="space-y-2">
+            {brief.key_moments?.map((km, i) => (
+              <div key={i} onClick={() => jumpToTimestamp(km.timestamp)}
+                className="flex gap-3 items-start p-3 rounded-xl cursor-pointer transition-all"
+                style={{background: 'rgba(255,255,255,0.05)'}}>
+                <span className="text-xs font-mono font-bold shrink-0 mt-0.5" style={{color: '#818cf8'}}>
+                  {fmt(km.timestamp)}
+                </span>
+                <p className="text-sm" style={{color: 'rgba(255,255,255,0.7)'}}>{km.moment}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Tags */}
+        <div className="flex gap-2 flex-wrap">
+          {brief.tags?.map((tag, i) => (
+            <span key={i} className="px-3 py-1 rounded-full text-xs cursor-pointer transition-all"
+              onClick={() => { setQuery(tag); handleSearch() }}
+              style={{background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.1)'}}>
+              #{tag}
+            </span>
+          ))}
+        </div>
+      </div>
+    )}
+  </div>
+)}
+
         {/* Search */}
         <div className="rounded-2xl p-6 mb-5" style={{background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(20px)'}}>
           <h2 className="text-sm font-semibold uppercase tracking-widest mb-4" style={{color: 'rgba(255,255,255,0.5)'}}>Search Inside Video</h2>
@@ -299,6 +438,22 @@ export default function App() {
                     </div>
                   </div>
                   <p className="text-sm" style={{color: 'rgba(255,255,255,0.7)'}}>{r.text}</p>
+
+                  {/* Export buttons */}
+<div className="mt-3 flex gap-2" onClick={(e) => e.stopPropagation()}>
+  <p className="text-xs mr-1 self-center" style={{color: 'rgba(255,255,255,0.3)'}}>Export clip:</p>
+  {[10, 30, 60].map(dur => (
+    <button
+      key={dur}
+      onClick={() => exportClip(r.timestamp, dur)}
+      disabled={exportingClip === r.timestamp}
+      className="px-3 py-1 rounded-lg text-xs font-medium transition-all disabled:opacity-40"
+      style={{background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.6)'}}>
+      {exportingClip === r.timestamp ? '⏳' : `${dur}s`}
+    </button>
+  ))}
+</div>
+
                   {r.source === 'visual' && (
                     <div className="mt-2 overflow-hidden rounded-lg max-h-0 group-hover:max-h-96 transition-all duration-500">
                       <img
