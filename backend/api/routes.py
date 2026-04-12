@@ -15,6 +15,9 @@ from services.chapter_engine import generate_chapters
 from services.brief_engine import generate_video_brief
 from services.clip_exporter import export_clip
 from dotenv import load_dotenv
+from services.notes_engine import generate_smart_notes
+from services.quiz_engine import generate_quiz
+from services.topic_merger import find_topic_segments, merge_topic_clips
 
 load_dotenv()
 
@@ -198,7 +201,16 @@ def search_video(query: str, video_hash: str, top_k: int = 5):
         video_lang_name = LANGUAGE_NAMES.get(video_lang, "english")
 
         # Query ko video ki language mein translate karo for better matching
-        translated_query = translate_query(query, video_lang_name)
+        video_lang = video_metadata[video_hash].get("language", "en")
+
+        if video_lang != "en":
+            # Hindi/Spanish video mein English query — translate karo
+            translated_query = translate_query(query, lang_names.get(video_lang, "english"))
+            print(f"Query translation: '{query}' → '{translated_query}'")
+        else:
+            # English video mein English query — original hi rakho
+            translated_query = query
+            print(f"No translation needed: '{query}'")
 
         # Text + OCR search — translated query se
         text_results = search_engine.search(translated_query, video_hash, top_k)
@@ -389,3 +401,83 @@ def export_video_clip(video_hash: str, timestamp: float, duration: int = 30):
         raise
     except Exception as e:
         raise HTTPException(500, f"Export failed: {str(e)}")
+    
+@router.get("/notes/{video_hash}")
+def get_smart_notes(video_hash: str):
+    try:
+        if video_hash not in video_metadata:
+            raise HTTPException(404, "Video not found")
+        if video_metadata[video_hash]["status"] != "completed":
+            raise HTTPException(400, "Video still processing")
+        transcript = video_metadata[video_hash]["transcript"]
+        if not transcript:
+            return {"notes": ""}
+        notes = generate_smart_notes(transcript)
+        return {"notes": notes}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Notes generation failed: {str(e)}")
+
+@router.get("/quiz/{video_hash}")
+def get_quiz(video_hash: str):
+    try:
+        if video_hash not in video_metadata:
+            raise HTTPException(404, "Video not found")
+        if video_metadata[video_hash]["status"] != "completed":
+            raise HTTPException(400, "Video still processing")
+        transcript = video_metadata[video_hash]["transcript"]
+        if not transcript:
+            return {"quiz": []}
+        quiz = generate_quiz(transcript)
+        return {"quiz": quiz}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Quiz generation failed: {str(e)}")
+
+@router.get("/topic-segments/{video_hash}")
+def get_topic_segments(video_hash: str, topic: str):
+    try:
+        if video_hash not in video_metadata:
+            raise HTTPException(404, "Video not found")
+        if video_metadata[video_hash]["status"] != "completed":
+            raise HTTPException(400, "Video still processing")
+        transcript = video_metadata[video_hash]["transcript"]
+        video_language = video_metadata[video_hash].get("language", "en")
+        segments = find_topic_segments(topic, transcript, video_language)
+        if not segments:
+            raise HTTPException(404, f"Topic '{topic}' not found in video")
+        return {
+            "topic": topic,
+            "segments": segments,
+            "total_segments": len(segments),
+            "total_duration": sum(max(8, s['end'] - s['start']) for s in segments)
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Topic search failed: {str(e)}")
+
+@router.get("/topic-clip/{video_hash}")
+def get_topic_clip(video_hash: str, topic: str):
+    try:
+        if video_hash not in video_metadata:
+            raise HTTPException(404, "Video not found")
+        transcript = video_metadata[video_hash]["transcript"]
+        video_language = video_metadata[video_hash].get("language", "en")
+        file_path = video_metadata[video_hash]["file_path"]
+        if not os.path.exists(file_path):
+            raise HTTPException(404, "Video file not found")
+        segments = find_topic_segments(topic, transcript, video_language)
+        if not segments:
+            raise HTTPException(404, f"Topic '{topic}' not found")
+        output_dir = "data/clips"
+        clip_path = merge_topic_clips(file_path, segments, output_dir, topic, video_hash)
+        filename = f"topic_{topic[:20]}_merged.mp4"
+        return FileResponse(clip_path, media_type="video/mp4", filename=filename,
+            headers={"Content-Disposition": f"attachment; filename={filename}"})
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Topic clip failed: {str(e)}")
