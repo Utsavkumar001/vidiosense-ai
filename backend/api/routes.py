@@ -464,20 +464,39 @@ def get_topic_clip(video_hash: str, topic: str):
     try:
         if video_hash not in video_metadata:
             raise HTTPException(404, "Video not found")
+        
         transcript = video_metadata[video_hash]["transcript"]
         video_language = video_metadata[video_hash].get("language", "en")
         file_path = video_metadata[video_hash]["file_path"]
+        
         if not os.path.exists(file_path):
             raise HTTPException(404, "Video file not found")
-        segments = find_topic_segments(topic, transcript, video_language)
+        
+        # Translation — same as search endpoint
+        if video_language != "en":
+            translated_topic = translate_query(topic, LANGUAGE_NAMES.get(video_language, "english"))
+            print(f"Topic translation: '{topic}' → '{translated_topic}'")
+        else:
+            translated_topic = topic
+            print(f"No translation needed: '{topic}'")
+        
+        # Translated topic pass karo
+        segments = find_topic_segments(translated_topic, transcript, video_language)
+        
         if not segments:
             raise HTTPException(404, f"Topic '{topic}' not found")
+        
         output_dir = "data/clips"
         clip_path = merge_topic_clips(file_path, segments, output_dir, topic, video_hash)
+        
         filename = f"topic_{topic[:20]}_merged.mp4"
+        
         return FileResponse(clip_path, media_type="video/mp4", filename=filename,
             headers={"Content-Disposition": f"attachment; filename={filename}"})
+    
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(500, f"Topic clip failed: {str(e)}")
