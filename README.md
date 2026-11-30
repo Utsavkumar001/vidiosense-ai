@@ -1,209 +1,77 @@
-# 🎬 VidioSense AI
-### Semantic Video Intelligence Engine
+# VidioSense AI
+## Semantic Video Intelligence Engine
 
-> Search inside any video using natural language. Ask questions, get timestamped answers, export clips — in any language.
+VidioSense AI is a multimodal video-search prototype that helps users find relevant moments inside videos using natural-language queries. It combines speech transcription, text embeddings, visual embeddings, OCR, and LLM-powered features.
 
-![VidioSense Demo](https://img.shields.io/badge/Status-Live-brightgreen) ![Python](https://img.shields.io/badge/Python-3.10+-blue) ![React](https://img.shields.io/badge/React-18-61DAFB) ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688) ![License](https://img.shields.io/badge/License-MIT-yellow)
+## Why
 
----
+Finding a specific moment in a long lecture, meeting, or video often requires manually scrubbing through the recording. VidioSense processes videos into searchable information so users can look for spoken content, concepts, or visual elements and jump to relevant timestamps.
 
-## ✨ What is VidioSense?
+## Features
 
-VidioSense is a multimodal AI-powered video search engine that lets you **search inside any video using natural language** — just like Google, but for video content.
+- Speech transcription using faster-whisper
+- Semantic transcript search
+- Visual search using CLIP embeddings
+- OCR for text visible in sampled frames
+- Video Q&A with timestamp-aware context
+- AI-generated chapter-style sections and summaries
+- Short clip export around selected moments
+- Cross-language query support using the configured LLM service
 
-Upload a lecture, podcast, meeting recording, or any video. VidioSense will:
-- Transcribe the audio
-- Read text on screen (OCR)
-- Understand visual content (CLIP)
-- Let you search, ask questions, and export exact moments
+## System Overview
 
-**No more scrubbing through hours of footage.**
+Video upload → audio transcription, frame extraction, CLIP indexing, OCR → searchable indexes → timestamped search results, Q&A, chapters, and clip export.
 
----
+## Tech Stack
 
-## 🚀 Features
+Backend: FastAPI, faster-whisper, OpenAI CLIP (clip-vit-base-patch32), sentence-transformers, Tesseract OCR, FFmpeg, Groq API for configured LLM features.
+Frontend: React 18, Vite, Axios, Tailwind CSS.
 
-| Feature | Description |
-|--------|-------------|
-| 🔍 **Semantic Search** | Search by meaning, not just keywords — finds relevant moments even if exact words differ |
-| 👁️ **Visual Search** | CLIP-powered visual understanding — search for what's *on screen*, not just what's *said* |
-| 📝 **OCR Search** | Reads text visible in frames — slides, whiteboards, screens |
-| 💬 **AI Chat** | Ask any question about the video, get answers with exact timestamps |
-| 📑 **Auto Chapters** | AI automatically divides video into titled sections with summaries |
-| ⚡ **Video Brief** | Instant intelligence report — topic, key moments, tags, sentiment |
-| ✂️ **Clip Export** | Export any 10s / 30s / 60s clip directly from search results |
-| 🌐 **Multi-language** | Detects video language automatically. Search in Hindi, get results from English video |
-| 🖼️ **Frame Preview** | Hover over visual results to see the exact frame thumbnail |
+## Setup
 
----
+Requirements: Python 3.10+, Node.js 18+, FFmpeg and Tesseract installed and available on PATH. A Groq API key is required for features that use the LLM service.
 
-## 🌐 Cross-Language Search (USP)
+Clone: git clone https://github.com/Utsavkumar001/vidiosense-ai.git
 
-VidioSense automatically detects the video's language and translates your search query before matching:
+Backend:
+1. cd backend
+2. pip install -r requirements.txt
+3. Create backend/.env and add GROQ_API_KEY=your_api_key_here
+4. Run: python -m uvicorn main:app --reload
 
-```
-Hindi video  →  Search "morning"  →  Results in Hindi ✅
-English video →  Search "सुबह"    →  Results in English ✅
-```
+Frontend in a second terminal:
+1. cd frontend
+2. npm install
+3. npm run dev
+4. Open the local URL shown by Vite (commonly localhost:5173).
 
-Powered by Groq's LLaMA 3.1 for real-time query translation.
+## Workflow
 
----
+1. Upload a video.
+2. Wait for processing and indexing.
+3. Search with a natural-language query.
+4. Review timestamped matches and frame previews.
+5. Use Q&A, brief/chapter generation, or clip export where available.
 
-## 🛠️ Tech Stack
+## Repository Layout
 
-**Backend**
-- `FastAPI` — REST API
-- `faster-whisper` — Audio transcription (multilingual)
-- `CLIP (openai/clip-vit-base-patch32)` — Visual semantic search
-- `sentence-transformers` — Text semantic search
-- `Tesseract OCR` — Text extraction from frames
-- `FFmpeg` — Frame extraction + clip export
-- `Groq (LLaMA 3.1-8b)` — AI chat, chapters, brief, translation
+- backend/main.py — API entry point
+- backend/api/routes.py — routes
+- backend/services — transcription, visual search, semantic search, OCR, processing, chat, chapters, brief, clip export
+- frontend/src — frontend application
 
-**Frontend**
-- `React 18` + `Vite`
-- `Axios` — API communication
-- `TailwindCSS` — Styling
+## API
 
----
+The API includes video upload and processing status, search, chat, brief and chapter generation, frame retrieval, clip export, and video deletion. See backend/api/routes.py for the current endpoint definitions.
 
-## 📦 Installation
+## Privacy & Configuration
 
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
-- FFmpeg installed and in PATH
-- Tesseract OCR installed
-- Groq API key (free at [console.groq.com](https://console.groq.com))
+Keep API keys in environment variables and never commit secrets. Processing may create frames, indexes, transcripts, and exported clips in backend data directories; review and remove generated data when no longer needed.
 
-### 1. Clone the repo
-```bash
-git clone https://github.com/Utsavkumar001/vidiosense-ai.git
-cd vidiosense-ai
-```
+## Limitations
 
-### 2. Backend setup
-```bash
-cd backend
-pip install -r requirements.txt
-```
+Processing time and resource use depend on duration, resolution, and hardware. Search quality depends on transcription, frame sampling, embeddings, and query phrasing. OCR can miss or misread text. LLM-generated answers and summaries can be incorrect and should be checked against the source video. Cross-language features depend on the configured service.
 
-Create `.env` file in `backend/`:
-```env
-GROQ_API_KEY=your_groq_api_key_here
-```
+## Author
 
-Start the backend:
-```bash
-python -m uvicorn main:app --reload
-```
-
-### 3. Frontend setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173) 🎉
-
----
-
-## 🎯 Usage
-
-1. **Upload** any video (MP4, AVI, MOV, MKV — up to 500MB)
-2. Wait for processing (~1 min per 5MB)
-3. **Search** using natural language — "person explaining productivity"
-4. **Chat** — "What did the speaker say about morning routines?"
-5. **Generate Brief** — instant AI summary of the entire video
-6. **Generate Chapters** — auto-divided sections with timestamps
-7. **Export Clip** — click any result → choose 10s / 30s / 60s → download
-
----
-
-## 🏗️ Project Structure
-
-```
-vidiosense-ai/
-├── backend/
-│   ├── main.py                  # FastAPI app entry
-│   ├── api/
-│   │   └── routes.py            # All API endpoints
-│   ├── services/
-│   │   ├── speech_engine.py     # Whisper transcription
-│   │   ├── clip_engine.py       # CLIP visual search
-│   │   ├── search_engine.py     # Semantic text search
-│   │   ├── ocr_engine.py        # Frame OCR
-│   │   ├── video_processor.py   # Frame extraction
-│   │   ├── chat_engine.py       # AI chat with Groq
-│   │   ├── chapter_engine.py    # Auto chapter generation
-│   │   ├── brief_engine.py      # Video brief generation
-│   │   └── clip_exporter.py     # FFmpeg clip export
-│   └── data/                    # Auto-created at runtime
-│       ├── frames/              # Extracted video frames
-│       ├── indexed_data/        # Search indices + transcripts
-│       └── clips/               # Exported clips
-├── frontend/
-│   └── src/
-│       └── App.jsx              # Main React app
-└── README.md
-```
-
----
-
-## 🔌 API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/upload-video` | Upload and process video |
-| `GET` | `/api/video-status/{hash}` | Check processing status |
-| `GET` | `/api/search` | Semantic + visual search |
-| `POST` | `/api/chat` | AI chat with video |
-| `GET` | `/api/brief/{hash}` | Generate video brief |
-| `GET` | `/api/chapters/{hash}` | Generate auto chapters |
-| `GET` | `/api/frame/{hash}/{timestamp}` | Get frame thumbnail |
-| `GET` | `/api/export-clip/{hash}` | Export video clip |
-| `DELETE` | `/api/video/{hash}` | Delete video + data |
-
----
-
-## 💡 Use Cases
-
-- 🎓 **Lecture Search** — Find any topic in recorded classes instantly
-- 🎙️ **Podcast Insights** — Extract key moments without listening to everything
-- 📋 **Meeting Analysis** — Search across hours of meeting recordings
-- 📹 **CCTV Intelligence** — Find specific visual events in footage
-- 🛡️ **Content Moderation** — Flag specific content at exact timestamps
-- 🎬 **Content Creation** — Find and clip the best moments for reels
-
----
-
-## ⚙️ Environment Variables
-
-Create `backend/.env`:
-
-```env
-GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxx
-```
-
-See `backend/.env.example` for reference.
-
----
-
-## 🤝 Contributing
-
-Pull requests welcome! For major changes, open an issue first.
-
----
-
-## 📄 License
-
-MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-  <b>Built with ❤️ for developers, researchers, and creators</b><br/>
-  <sub>VidioSense AI — Making every second of video searchable</sub>
-</div>
+Utsav Kumar | https://github.com/Utsavkumar001
